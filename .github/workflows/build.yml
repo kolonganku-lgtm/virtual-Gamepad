@@ -8,7 +8,7 @@ on:
         type: boolean
         default: false
       version:
-        description: "Version, for example 1.2.0"
+        description: "Version, for example 1.0.0"
         type: string
         default: ""
       accessibility:
@@ -22,14 +22,25 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
-    defaults:                                   # DIUBAH
-      run:                                      # DIUBAH
-        working-directory: AndroidVirtualGamepad-main   # DIUBAH
     env:
       DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
     steps:
       - name: Check out
         uses: actions/checkout@v4
+
+      - name: Find project folder
+        id: find
+        run: |
+          SETTINGS="$(find . -name settings.gradle.kts -not -path './.git/*' | head -n1)"
+          if [ -z "$SETTINGS" ]; then
+            echo "::error::settings.gradle.kts was not found. Upload the project files to the repository."
+            ls -R | head -50
+            exit 1
+          fi
+          DIR="$(dirname "$SETTINGS")"
+          echo "Project folder: $DIR"
+          echo "dir=$DIR" >> "$GITHUB_OUTPUT"
+          echo "PROJECT_DIR=$GITHUB_WORKSPACE/$DIR" >> "$GITHUB_ENV"
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -51,7 +62,6 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.6"
-          build-root-directory: AndroidVirtualGamepad-main   # DIUBAH
 
       - name: Compute release metadata
         id: meta
@@ -61,6 +71,7 @@ jobs:
           REF_NAME: ${{ github.ref_name }}
           RUN_NUMBER: ${{ github.run_number }}
         run: |
+          cd "$PROJECT_DIR"
           VERSION="$(echo "$INPUT_VERSION" | xargs)"
           VERSION="${VERSION#v}"
           if [ -z "$VERSION" ]; then
@@ -108,12 +119,15 @@ jobs:
           AVG_VERSION_CODE: ${{ github.run_number }}
           APP_VERSION: ${{ steps.meta.outputs.version }}
           ACCESSIBILITY: ${{ inputs.accessibility }}
-        run: gradle :app:assembleRelease -Pavg.versionName="$APP_VERSION" -Pavg.accessibility="$ACCESSIBILITY" --stacktrace
+        run: |
+          cd "$PROJECT_DIR"
+          gradle :app:assembleRelease -Pavg.versionName="$APP_VERSION" -Pavg.accessibility="$ACCESSIBILITY" --stacktrace
 
       - name: Check the APK version
         env:
           APP_VERSION: ${{ steps.meta.outputs.version }}
         run: |
+          cd "$PROJECT_DIR"
           AAPT2="$(ls -d "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -n1)"
           BADGING="$("$AAPT2" dump badging app/build/outputs/apk/release/app-release.apk)"
           echo "$BADGING" | grep -m1 '^package:'
@@ -127,6 +141,7 @@ jobs:
         env:
           ACCESSIBILITY: ${{ inputs.accessibility }}
         run: |
+          cd "$PROJECT_DIR"
           SUFFIX=""
           if [ "$ACCESSIBILITY" = "true" ]; then SUFFIX="-accessibility"; fi
           NAME="AndroidVirtualGamepad-${{ steps.meta.outputs.version }}${SUFFIX}.apk"
@@ -137,7 +152,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: ${{ steps.apk.outputs.name }}
-          path: AndroidVirtualGamepad-main/${{ steps.apk.outputs.name }}   # DIUBAH
+          path: ${{ steps.find.outputs.dir }}/${{ steps.apk.outputs.name }}
 
       - name: Publish release
         if: ${{ inputs.publish }}
@@ -147,6 +162,7 @@ jobs:
           TAG: ${{ steps.meta.outputs.tag }}
           PRERELEASE: ${{ steps.meta.outputs.prerelease }}
         run: |
+          cd "$PROJECT_DIR"
           FLAGS="--generate-notes --target ${{ github.sha }}"
           if [ "$PRERELEASE" = "true" ]; then FLAGS="$FLAGS --prerelease"; else FLAGS="$FLAGS --latest"; fi
           gh release create "$TAG" "$APK" --title "$TAG" $FLAGS
