@@ -8,11 +8,11 @@ on:
         type: boolean
         default: false
       version:
-        description: "Version, for example 1.2.0 (empty = avg.versionName in gradle.properties)"
+        description: "Version, for example 1.2.0"
         type: string
         default: ""
       accessibility:
-        description: "Add Accessibility mode (Google Play Protect can block an APK that has it)"
+        description: "Add Accessibility mode"
         type: boolean
         default: false
 
@@ -22,6 +22,9 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    defaults:                                   # DIUBAH
+      run:                                      # DIUBAH
+        working-directory: AndroidVirtualGamepad-main   # DIUBAH
     env:
       DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
     steps:
@@ -35,7 +38,6 @@ jobs:
           java-version: "17"
 
       - name: Install Android SDK packages
-        # The GitHub runner image already contains the Android SDK (ANDROID_HOME).
         run: |
           SDKMANAGER="$(command -v sdkmanager || true)"
           if [ -z "$SDKMANAGER" ]; then
@@ -49,6 +51,7 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.6"
+          build-root-directory: AndroidVirtualGamepad-main   # DIUBAH
 
       - name: Compute release metadata
         id: meta
@@ -76,7 +79,6 @@ jobs:
             SUFFIX="-${SLUG}.${RUN_NUMBER}"
           fi
           FINAL="${VERSION}${SUFFIX}"
-          # The APK versionName, the file name and the release tag all use the same value.
           echo "version=${FINAL}" >> "$GITHUB_OUTPUT"
           echo "prerelease=${PRERELEASE}" >> "$GITHUB_OUTPUT"
           echo "tag=v${FINAL}" >> "$GITHUB_OUTPUT"
@@ -135,7 +137,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: ${{ steps.apk.outputs.name }}
-          path: ${{ steps.apk.outputs.name }}
+          path: AndroidVirtualGamepad-main/${{ steps.apk.outputs.name }}   # DIUBAH
 
       - name: Publish release
         if: ${{ inputs.publish }}
@@ -148,4 +150,3 @@ jobs:
           FLAGS="--generate-notes --target ${{ github.sha }}"
           if [ "$PRERELEASE" = "true" ]; then FLAGS="$FLAGS --prerelease"; else FLAGS="$FLAGS --latest"; fi
           gh release create "$TAG" "$APK" --title "$TAG" $FLAGS
-
